@@ -123,10 +123,11 @@ class PolizaControllerTest {
     @WithMockUser(roles = "ADMIN")
     void shouldReturnPolizasWithDefaultSortAndFilter() throws Exception {
         org.springframework.data.domain.Page<PolizaResponse> page = new org.springframework.data.domain.PageImpl<>(java.util.List.of());
-        when(polizaService.obtenerMisPolizasActivas(any(), any(), any(), any(), any(), any())).thenReturn(page);
+        when(polizaService.obtenerMisPolizasActivas(any(), any(), any(), any(), any(), any(), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/polizas")
-                .param("ocultarPremioCero", "true"))
+                .param("ocultarPremioCero", "true")
+                .param("estado", "INACTIVAS"))
                 .andExpect(status().isOk());
     }
 

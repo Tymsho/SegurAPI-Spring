@@ -133,7 +133,7 @@ class ExcelCsvParserServiceTest {
         assertNotNull(mapfreItem);
         assertEquals(expectedInicio, mapfreItem.getInicioVigencia());
         assertEquals(futureFin, mapfreItem.getFinVigencia());
-        assertEquals(expectedInicio, mapfreItem.getFechaEmision());
+        assertEquals(futureFin.minusYears(17), mapfreItem.getFechaEmision());
         assertTrue(mapfreItem.isActivo());
 
         // Federación con Suscripción explícita pero vigencia vencida -> activo debe ser false

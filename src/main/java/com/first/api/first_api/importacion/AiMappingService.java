@@ -144,6 +144,27 @@ public class AiMappingService {
         return config;
     }
 
+    public void enrichMissingStandardColumns(ImportMappingConfigDTO config, List<String> headers) {
+        if (config == null || headers == null || headers.isEmpty()) {
+            return;
+        }
+        ImportMappingConfigDTO heuristic = buildHeuristicConfig(
+            config.getHeaderRowIndex() != null ? config.getHeaderRowIndex() : 0,
+            headers,
+            Collections.emptySet(),
+            Collections.emptyList()
+        );
+        if (config.getColumnMapping() == null) {
+            config.setColumnMapping(new LinkedHashMap<>());
+        }
+        for (Map.Entry<String, String> entry : heuristic.getColumnMapping().entrySet()) {
+            String existing = config.getColumnMapping().get(entry.getKey());
+            if (entry.getValue() != null && (existing == null || existing.isBlank())) {
+                config.getColumnMapping().put(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
     private ImportMappingConfigDTO buildHeuristicConfig(int headerRowIndex,
                                                        List<String> headers,
                                                        Set<String> uniqueRawRamos,

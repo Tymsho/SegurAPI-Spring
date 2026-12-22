@@ -6,13 +6,16 @@ import com.first.api.first_api.dtorequest.PolizaRequest;
 import com.first.api.first_api.dtoresponse.PolizaResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import java.time.LocalDate;
 
-@Mapper(componentModel = "spring", imports = {ArgentineDataNormalizer.class})
+@Mapper(componentModel = "spring", imports = {ArgentineDataNormalizer.class, LocalDate.class})
 public interface PolizaMapper {
 
     @Mapping(source = "tomador.id", target = "clienteId")
     @Mapping(target = "nombreCliente", expression = "java(poliza.getTomador() != null ? ArgentineDataNormalizer.sanitizeCorruptedSpanishChars((poliza.getTomador().getNombre() != null && !poliza.getTomador().getNombre().isBlank() && !poliza.getTomador().getNombre().equals(\"-\")) ? poliza.getTomador().getNombre() + \" \" + poliza.getTomador().getApellido() : poliza.getTomador().getApellido()) : null)")
     @Mapping(target = "bienAsegurado", expression = "java(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(poliza.getBienAsegurado()))")
+    @Mapping(target = "activo", expression = "java(poliza.isActivo() && (poliza.getFinVigencia() == null || !poliza.getFinVigencia().isBefore(LocalDate.now())))")
+    @Mapping(target = "estadoVigencia", expression = "java((!poliza.isActivo() && (poliza.getFinVigencia() == null || !poliza.getFinVigencia().isBefore(LocalDate.now()))) ? \"ANULADA\" : ((poliza.getFinVigencia() != null && poliza.getFinVigencia().isBefore(LocalDate.now())) ? \"VENCIDA\" : \"ACTIVA\"))")
     @Mapping(source = "compania.id", target = "companiaId")
     @Mapping(source = "compania.nombre", target = "nombreCompania")
     @Mapping(source = "ramo.id", target = "ramoId")

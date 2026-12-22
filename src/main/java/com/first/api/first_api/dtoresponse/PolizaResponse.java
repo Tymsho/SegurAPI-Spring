@@ -23,6 +23,8 @@ public class PolizaResponse {
     private Integer nroEndoso;
     private Double premio;
     private String documentoUrl;
+    private Boolean activo;
+    private String estadoVigencia;
 
     public PolizaResponse() {
     }

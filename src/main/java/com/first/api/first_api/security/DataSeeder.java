@@ -62,7 +62,6 @@ public class DataSeeder implements CommandLineRunner {
 
     private void sanearDatosExistentes() {
         int vencidas = polizaRepository.desactivarPolizasVencidas(LocalDate.now());
-        int fechasMapfre = polizaRepository.normalizarFechasEmisionHistoricasMapfre();
 
         int clientesSaneados = 0;
         for (Cliente c : clienteRepository.findAll()) {
@@ -85,9 +84,9 @@ public class DataSeeder implements CommandLineRunner {
             }
         }
 
-        if (vencidas > 0 || fechasMapfre > 0 || clientesSaneados > 0) {
-            log.info("Saneamiento inicial completado: {} pólizas vencidas desactivadas, {} fechas Mapfre normalizadas, {} clientes con codificación reparada.",
-                    vencidas, fechasMapfre, clientesSaneados);
+        if (vencidas > 0 || clientesSaneados > 0) {
+            log.info("Saneamiento inicial completado: {} pólizas vencidas desactivadas, {} clientes con codificación reparada.",
+                    vencidas, clientesSaneados);
         }
     }
 

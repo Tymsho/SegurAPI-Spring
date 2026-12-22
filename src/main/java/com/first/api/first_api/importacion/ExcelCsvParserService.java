@@ -685,7 +685,7 @@ public class ExcelCsvParserService {
                 inicio = fin.minusYears(1);
             }
             if (fechaEmision == null) {
-                fechaEmision = inicio;
+                fechaEmision = fin.minusYears(Math.max(1, anualidad));
             }
         } else {
             // Inferencia bidireccional de vigencia

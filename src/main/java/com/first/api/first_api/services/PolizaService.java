@@ -104,13 +104,25 @@ public class PolizaService {
                 .map(polizaMapper::toResponse);
     }
 
-    public Page<PolizaResponse> obtenerMisPolizasActivas(String nroPza, Long clienteId, Long companiaId, Long ramoId, Boolean ocultarPremioCero, Pageable pageable) {
-        return polizaRepository.findMisPolizasFiltradas(getEmailLogueado(), nroPza, clienteId, companiaId, ramoId, ocultarPremioCero, pageable)
+    public Page<PolizaResponse> obtenerMisPolizasActivas(String nroPza, Long clienteId, Long companiaId, Long ramoId, Boolean ocultarPremioCero, String estado, Pageable pageable) {
+        String estadoNorm = "ACTIVAS";
+        if (estado != null && !estado.isBlank()) {
+            String upper = estado.trim().toUpperCase();
+            if (upper.equals("INACTIVAS") || upper.equals("TODAS") || upper.equals("ACTIVAS")) {
+                estadoNorm = upper;
+            }
+        }
+        String nroPzaNorm = (nroPza != null && !nroPza.isBlank()) ? nroPza.trim() : null;
+        return polizaRepository.findMisPolizasFiltradas(getEmailLogueado(), nroPzaNorm, clienteId, companiaId, ramoId, ocultarPremioCero, estadoNorm, pageable)
                 .map(polizaMapper::toResponse);
     }
 
+    public Page<PolizaResponse> obtenerMisPolizasActivas(String nroPza, Long clienteId, Long companiaId, Long ramoId, Boolean ocultarPremioCero, Pageable pageable) {
+        return obtenerMisPolizasActivas(nroPza, clienteId, companiaId, ramoId, ocultarPremioCero, "ACTIVAS", pageable);
+    }
+
     public Page<PolizaResponse> obtenerMisPolizasActivas(String nroPza, Long clienteId, Long companiaId, Long ramoId, Pageable pageable) {
-        return obtenerMisPolizasActivas(nroPza, clienteId, companiaId, ramoId, false, pageable);
+        return obtenerMisPolizasActivas(nroPza, clienteId, companiaId, ramoId, false, "ACTIVAS", pageable);
     }
 
     @Transactional

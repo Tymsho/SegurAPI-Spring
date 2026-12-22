@@ -99,6 +99,8 @@ public class ImportacionCarteraService {
             try {
                 config = objectMapper.readValue(plantillaOpt.get().getConfiguracionJson(), ImportMappingConfigDTO.class);
                 enCache = true;
+                // Completar localmente columnas estándar faltantes en plantillas antiguas sin invocar a Gemini API
+                aiMappingService.enrichMissingStandardColumns(config, rawData.getHeaders());
                 log.info("Plantilla de importación recuperada de caché para compañía '{}'.", compania.getNombre());
             } catch (Exception e) {
                 log.warn("Fallo al deserializar plantilla en caché. Generando nueva configuración.");

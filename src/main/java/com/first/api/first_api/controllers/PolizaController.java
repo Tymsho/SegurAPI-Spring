@@ -39,6 +39,7 @@ public class PolizaController {
             @RequestParam(required = false) Long companiaId,
             @RequestParam(required = false) Long ramoId,
             @RequestParam(required = false) Boolean ocultarPremioCero,
+            @RequestParam(required = false, defaultValue = "ACTIVAS") String estado,
             @PageableDefault(size = 10, sort = {"premio", "id"}, direction = Sort.Direction.DESC) Pageable pageable) {
         
         if (pageable.getSort().isUnsorted()) {
@@ -49,7 +50,7 @@ public class PolizaController {
             );
         }
 
-        Page<PolizaResponse> polizas = polizaService.obtenerMisPolizasActivas(nroPza, clienteId, companiaId, ramoId, ocultarPremioCero, pageable);
+        Page<PolizaResponse> polizas = polizaService.obtenerMisPolizasActivas(nroPza, clienteId, companiaId, ramoId, ocultarPremioCero, estado, pageable);
         return ResponseEntity.ok(polizas);
     }
 
