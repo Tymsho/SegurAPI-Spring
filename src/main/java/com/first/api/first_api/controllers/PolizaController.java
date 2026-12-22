@@ -76,8 +76,11 @@ public class PolizaController {
 
     @PostMapping("/{id}/archivo")
     public ResponseEntity<PolizaResponse> subirDocumentoPoliza(@PathVariable("id") Long id, @RequestParam("file") MultipartFile file) {
-        String fileName = fileStorageService.guardarArchivo(file);
-        String fileDownloadUri = "/archivos/" + fileName;
+        polizaService.verificarPropiedadPoliza(id);
+        String storedUri = fileStorageService.guardarArchivo(file);
+        String fileDownloadUri = (storedUri.startsWith("http://") || storedUri.startsWith("https://") || storedUri.startsWith("/archivos/"))
+                ? storedUri
+                : "/archivos/" + storedUri;
         PolizaResponse actualizada = polizaService.actualizarDocumento(id, fileDownloadUri);
         return ResponseEntity.ok(actualizada);
     }

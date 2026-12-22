@@ -145,20 +145,25 @@ public class ImportacionCarteraService {
             ArgentineDataNormalizer.DocExtractionResult docRes =
                 ArgentineDataNormalizer.extractDocumento(item.getRawDocumento(), item.getTomadorNombre());
 
+            boolean vencidaPreview = item.getFinVigencia() != null && item.getFinVigencia().isBefore(LocalDate.now());
+            String estadoInferido = (item.isActivo() && !vencidaPreview)
+                ? "ACTIVA"
+                : (vencidaPreview ? "VENCIDA" : "ANULADA / BAJA");
+
             previewRows.add(ImportPreviewRowDTO.builder()
                 .nroPza(item.getNroPza())
                 .nroEndoso(item.getNroEndoso())
-                .clienteNombreCompleto(item.getTomadorNombre())
+                .clienteNombreCompleto(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(item.getTomadorNombre()))
                 .clienteDni(docRes.dniLimpio() != null ? docRes.dniLimpio() : "SINDNI")
-                .localidad(item.getRawLocalidad())
+                .localidad(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(item.getRawLocalidad()))
                 .ramoResuelto(ramoResuelto)
-                .bienAsegurado(item.getBienAsegurado())
+                .bienAsegurado(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(item.getBienAsegurado()))
                 .fechaEmision(item.getFechaEmision() != null ? item.getFechaEmision().toString() : "")
                 .inicioVigencia(item.getInicioVigencia() != null ? item.getInicioVigencia().toString() : "")
                 .finVigencia(item.getFinVigencia() != null ? item.getFinVigencia().toString() : "")
                 .premio(item.getPremio())
                 .tipoPago(item.getTipoPago() != null ? item.getTipoPago().name() : "NO_ESPECIFICADO")
-                .estadoInferido(item.isActivo() ? "ACTIVA" : "ANULADA / BAJA")
+                .estadoInferido(estadoInferido)
                 .build());
         }
 
@@ -323,6 +328,16 @@ public class ImportacionCarteraService {
             if (cliente != null) {
                 boolean modificado = false;
 
+                // Reparar nombres o apellidos existentes que hubieran quedado con caracteres corruptos (#, $, ■)
+                if (ArgentineDataNormalizer.hasCorruptedSpanishChars(cliente.getNombre())) {
+                    cliente.setNombre(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(cliente.getNombre()));
+                    modificado = true;
+                }
+                if (ArgentineDataNormalizer.hasCorruptedSpanishChars(cliente.getApellido())) {
+                    cliente.setApellido(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(cliente.getApellido()));
+                    modificado = true;
+                }
+
                 // Si tenía DNI sintético ("SINDNI-...") y el nuevo archivo trae su CUIT/DNI real, actualizarlo
                 if (cliente.getDni().startsWith("SINDNI-") && dniLimpio != null) {
                     if (!clientesPorDni.containsKey(dniLimpio)) {
@@ -449,7 +464,8 @@ public class ImportacionCarteraService {
                 if (pItem.getNroEndoso() != null) {
                     poliza.setNroEndoso(pItem.getNroEndoso());
                 }
-                if (!pItem.isActivo()) {
+                boolean vigenteExistente = poliza.getFinVigencia() == null || !poliza.getFinVigencia().isBefore(LocalDate.now());
+                if (!pItem.isActivo() || !vigenteExistente) {
                     poliza.setActivo(false);
                     polizasMarcadasBaja++;
                 } else {
@@ -470,14 +486,17 @@ public class ImportacionCarteraService {
                 poliza.setInicioVigencia(pItem.getInicioVigencia() != null ? pItem.getInicioVigencia() : LocalDate.now());
                 poliza.setFinVigencia(pItem.getFinVigencia() != null ? pItem.getFinVigencia() : LocalDate.now().plusYears(1));
                 poliza.setFechaEmision(pItem.getFechaEmision() != null ? pItem.getFechaEmision() : poliza.getInicioVigencia());
-                poliza.setBienAsegurado(pItem.getBienAsegurado());
+                poliza.setBienAsegurado(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(pItem.getBienAsegurado()));
                 poliza.setPremio(pItem.getPremio() != null ? pItem.getPremio() : 0.0);
                 poliza.setTipoPago(pItem.getTipoPago() != null ? pItem.getTipoPago() : TipoPago.NO_ESPECIFICADO);
                 poliza.setTipoFacturacion(pItem.getTipoFacturacion() != null ? pItem.getTipoFacturacion() : "Mensual");
                 poliza.setNroEndoso(pItem.getNroEndoso() != null ? pItem.getNroEndoso() : 0);
-                poliza.setActivo(pItem.isActivo());
 
-                if (!pItem.isActivo()) {
+                boolean vigenteNueva = poliza.getFinVigencia() == null || !poliza.getFinVigencia().isBefore(LocalDate.now());
+                boolean activaFinal = pItem.isActivo() && vigenteNueva;
+                poliza.setActivo(activaFinal);
+
+                if (!activaFinal) {
                     polizasMarcadasBaja++;
                 }
 

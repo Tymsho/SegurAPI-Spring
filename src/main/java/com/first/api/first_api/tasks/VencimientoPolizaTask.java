@@ -24,13 +24,24 @@ public class VencimientoPolizaTask {
     @Autowired
     private NotificacionService notificacionService;
 
+    // Se ejecuta todos los días a las 00:05 AM para pasar a inactivas las pólizas cuyo finVigencia ya expiró
+    @Scheduled(cron = "0 5 0 * * ?")
+    @Transactional
+    public void desactivarPolizasExpiradas() {
+        int actualizadas = polizaRepository.desactivarPolizasVencidas(LocalDate.now());
+        if (actualizadas > 0) {
+            logger.info("Higiene diaria de cartera: {} pólizas vencidas fueron marcadas como inactivas.", actualizadas);
+        }
+    }
+
     // Se ejecuta todos los días a las 09:00 AM
     @Scheduled(cron = "0 0 9 * * ?")
-    @Transactional(readOnly = true)
+    @Transactional
     public void notificarPolizasProximasAVencer() {
         logger.info("Iniciando tarea programada: Verificación de pólizas próximas a vencer.");
+        polizaRepository.desactivarPolizasVencidas(LocalDate.now());
 
-        // Notificar a los 30, 15, y 7 días antes de vencer
+        // Notificar a los 30, 15, 7 y 1 días antes de vencer
         int[] diasAviso = {30, 15, 7, 1};
 
         for (int dias : diasAviso) {
@@ -38,9 +49,18 @@ public class VencimientoPolizaTask {
             List<Poliza> polizasVenciendo = polizaRepository.findPolizasVenciendoEn(fechaObjetivo);
 
             for (Poliza poliza : polizasVenciendo) {
+                String nombreTomador = "-";
+                if (poliza.getTomador() != null) {
+                    String nom = poliza.getTomador().getNombre();
+                    String ape = poliza.getTomador().getApellido();
+                    nombreTomador = (nom != null && !nom.isBlank() && !nom.equals("-"))
+                            ? (nom + " " + (ape != null ? ape : "")).trim()
+                            : (ape != null ? ape : "-");
+                }
+
                 String mensaje = String.format("La póliza %s del cliente %s (%s) vence en %d días.",
                         poliza.getNroPza(),
-                        poliza.getTomador().getNombre(),
+                        nombreTomador,
                         poliza.getCompania().getNombre(),
                         dias);
                 

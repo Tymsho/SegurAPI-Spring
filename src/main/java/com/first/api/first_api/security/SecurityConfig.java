@@ -51,8 +51,9 @@ public class SecurityConfig {
                         // 1. Rutas públicas y documentación
                         .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/usuarios/registro").permitAll()
-                        .requestMatchers("/api/usuarios/verificar").permitAll()
+                        // Registro y verificación pública deshabilitados para fase de validación cerrada
+                        // .requestMatchers("/api/usuarios/registro").permitAll()
+                        // .requestMatchers("/api/usuarios/verificar").permitAll()
                         .requestMatchers(
                                 "/v3/api-docs",
                                 "/v3/api-docs/**",

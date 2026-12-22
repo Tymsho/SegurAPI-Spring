@@ -10,7 +10,17 @@ public class UsuarioResponse {
     private String email;
     private Rol rol;
     private boolean activo;
+    private String plan;
 
     public UsuarioResponse() {
+    }
+
+    public UsuarioResponse(Long id, String nombre, String email, Rol rol, boolean activo, String plan) {
+        this.id = id;
+        this.nombre = nombre;
+        this.email = email;
+        this.rol = rol;
+        this.activo = activo;
+        this.plan = plan;
     }
 }

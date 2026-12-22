@@ -129,4 +129,61 @@ class PolizaControllerTest {
                 .param("ocultarPremioCero", "true"))
                 .andExpect(status().isOk());
     }
-}
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void shouldSubirDocumentoPolizaConUrlSupabase() throws Exception {
+        org.springframework.mock.web.MockMultipartFile mockFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "poliza.pdf", "application/pdf", "dummy content".getBytes());
+        String supabaseUrl = "https://xyz.supabase.co/storage/v1/object/public/polizas-pdfs/uuid_poliza.pdf";
+
+        when(fileStorageService.guardarArchivo(any())).thenReturn(supabaseUrl);
+        PolizaResponse response = new PolizaResponse();
+        response.setId(1L);
+        response.setDocumentoUrl(supabaseUrl);
+        when(polizaService.actualizarDocumento(1L, supabaseUrl)).thenReturn(response);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/polizas/1/archivo")
+                .file(mockFile)
+                .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentoUrl").value(supabaseUrl));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void shouldSubirDocumentoPolizaConRutaLocal() throws Exception {
+        org.springframework.mock.web.MockMultipartFile mockFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "poliza.pdf", "application/pdf", "dummy content".getBytes());
+        String localUri = "/archivos/uuid_poliza.pdf";
+
+        when(fileStorageService.guardarArchivo(any())).thenReturn(localUri);
+        PolizaResponse response = new PolizaResponse();
+        response.setId(1L);
+        response.setDocumentoUrl(localUri);
+        when(polizaService.actualizarDocumento(1L, localUri)).thenReturn(response);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/polizas/1/archivo")
+                .file(mockFile)
+                .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentoUrl").value(localUri));
+    }
+
+    @Test
+    @WithMockUser(roles = "PRODUCTOR")
+    void shouldReturn404AndNotSaveFileWhenPolizaDoesNotBelongToUser() throws Exception {
+        org.springframework.mock.web.MockMultipartFile mockFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "poliza.pdf", "application/pdf", "dummy content".getBytes());
+
+        org.mockito.Mockito.doThrow(new com.first.api.first_api.exceptions.ResourceNotFoundException("Póliza no encontrada o acceso denegado"))
+                .when(polizaService).verificarPropiedadPoliza(999L);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/polizas/999/archivo")
+                .file(mockFile)
+                .with(csrf()))
+                .andExpect(status().isNotFound());
+
+        org.mockito.Mockito.verify(fileStorageService, org.mockito.Mockito.never()).guardarArchivo(any());
+    }
+}

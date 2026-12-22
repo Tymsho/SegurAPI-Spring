@@ -116,4 +116,30 @@ class ClienteServiceTest {
 
         verify(clienteRepository, never()).save(any(Cliente.class));
     }
+
+    @Test
+    void shouldSearchAcrossFullNameAndRazonSocialWhenTerminoProvided() {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        Cliente pj = new Cliente();
+        pj.setId(50L);
+        pj.setNombre("-");
+        pj.setApellido("Sanatorio Pringles S.a.");
+        pj.setActivo(true);
+
+        ClienteResponse resp = new ClienteResponse();
+        resp.setId(50L);
+        resp.setNombre("-");
+        resp.setApellido("Sanatorio Pringles S.a.");
+
+        when(clienteRepository.buscarClientesActivosPorTermino("Sanatorio Pringles S.a.", "test@mail.com", pageable))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(pj)));
+        when(clienteMapper.toResponse(pj)).thenReturn(resp);
+
+        var page = clienteService.obtenerTodosActivos("  Sanatorio Pringles S.a.  ", pageable);
+
+        assertEquals(1, page.getTotalElements());
+        assertEquals("Sanatorio Pringles S.a.", page.getContent().get(0).getApellido());
+        verify(clienteRepository, times(1))
+                .buscarClientesActivosPorTermino("Sanatorio Pringles S.a.", "test@mail.com", pageable);
+    }
 }

@@ -13,7 +13,9 @@ import org.springframework.stereotype.Service;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import java.time.LocalDate;
 import java.util.Optional;
+import com.first.api.first_api.importacion.ArgentineDataNormalizer;
 import com.first.api.first_api.mappers.PolizaMapper;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +62,10 @@ public class PolizaService {
 
         if (poliza.getFechaEmision() == null) {
             poliza.setFechaEmision(poliza.getInicioVigencia());
+        }
+        poliza.setBienAsegurado(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(poliza.getBienAsegurado()));
+        if (poliza.getFinVigencia() != null && poliza.getFinVigencia().isBefore(LocalDate.now())) {
+            poliza.setActivo(false);
         }
         
         return poliza;
@@ -153,10 +159,20 @@ public class PolizaService {
         polizaExistente.setTomador(actualizacion.getTomador());
         polizaExistente.setCompania(actualizacion.getCompania());
         polizaExistente.setRamo(actualizacion.getRamo());
+        if (actualizacion.getFinVigencia() != null && actualizacion.getFinVigencia().isBefore(LocalDate.now())) {
+            polizaExistente.setActivo(false);
+        }
 
         Poliza polizaActualizada = polizaRepository.save(polizaExistente);
         
         return polizaMapper.toResponse(polizaActualizada);
+    }
+
+    public void verificarPropiedadPoliza(Long id) {
+        String email = getEmailLogueado();
+        if (polizaRepository.findByIdAndProductorEmail(id, email).isEmpty()) {
+            throw new ResourceNotFoundException("Póliza no encontrada o acceso denegado");
+        }
     }
 
     @Transactional

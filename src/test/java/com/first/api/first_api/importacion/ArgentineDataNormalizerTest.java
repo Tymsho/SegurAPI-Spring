@@ -83,4 +83,23 @@ class ArgentineDataNormalizerTest {
         assertEquals("GENERAL SAN MARTIN", ArgentineDataNormalizer.normalizeLocalidadName("Gral. San Martin"));
         assertEquals("CAPITAL FEDERAL", ArgentineDataNormalizer.normalizeLocalidadName("CABA"));
     }
+
+    @Test
+    void shouldSanitizeCorruptedSpanishCharsPreservingNonWordSymbols() {
+        assertEquals("Compañia La Legua S.a.", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("Compa#ia La Legua S.a."));
+        assertEquals("COMPAÑIA LA LEGUA S.A.", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("COMPA$IA LA LEGUA S.A."));
+        assertEquals("Maria Cristina Muñoz", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("Maria Cristina Mu\u25A0oz"));
+        assertEquals("Ortega Iñaki Aitor", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("Ortega I\u00E2\u25A0\u25A0\u00E3\u00A6aki Aitor"));
+        assertEquals("Compañia La Legua S.a.", ArgentineDataNormalizer.toTitleCase("COMPA#IA LA LEGUA S.A."));
+
+        // Clave normalizada idéntica entre nombre sano y nombre corrupto evita clientes duplicados
+        assertEquals(
+            ArgentineDataNormalizer.normalizeCompanyOrPersonKey("COMPAÑIA LA LEGUA S.A."),
+            ArgentineDataNormalizer.normalizeCompanyOrPersonKey("COMPA#IA LA LEGUA S.A.")
+        );
+
+        // Símbolos # y $ fuera de palabras alfabéticas no se alteran
+        assertEquals("$ 12.345,67", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("$ 12.345,67"));
+        assertEquals("End. #1", ArgentineDataNormalizer.sanitizeCorruptedSpanishChars("End. #1"));
+    }
 }

@@ -4,18 +4,36 @@ import com.first.api.first_api.dtorequest.UsuarioRequest;
 import com.first.api.first_api.models.Usuario;
 import com.first.api.first_api.repositories.UsuarioRepository;
 import com.first.api.first_api.security.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.*;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final long LOCK_DURATION_MS = 15 * 60 * 1000L; // 15 minutos
+
+    private final ConcurrentHashMap<String, LoginAttempt> loginAttempts = new ConcurrentHashMap<>();
+
+    private static class LoginAttempt {
+        int count;
+        long firstAttemptTime;
+
+        LoginAttempt(int count, long firstAttemptTime) {
+            this.count = count;
+            this.firstAttemptTime = firstAttemptTime;
+        }
+    }
 
     @Autowired
     private AuthenticationManager authenticationManager;
@@ -27,9 +45,21 @@ public class AuthController {
     private UsuarioRepository usuarioRepository;
 
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody UsuarioRequest loginRequest) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword()));
+    public Map<String, Object> login(@RequestBody UsuarioRequest loginRequest, HttpServletRequest request) {
+        String emailKey = (loginRequest.getEmail() != null ? loginRequest.getEmail().trim().toLowerCase() : "unknown")
+                + "|" + getClientIp(request);
+
+        verificarRateLimit(emailKey);
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword()));
+            loginAttempts.remove(emailKey);
+        } catch (AuthenticationException ex) {
+            registrarIntentoFallido(emailKey);
+            throw ex;
+        }
 
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
         String token = jwtUtils.generarToken(userDetails);
@@ -49,6 +79,40 @@ public class AuthController {
         
         response.put("user", userMap);
         return response;
+    }
+
+    private void verificarRateLimit(String key) {
+        LoginAttempt attempt = loginAttempts.get(key);
+        if (attempt != null) {
+            long now = System.currentTimeMillis();
+            if (now - attempt.firstAttemptTime > LOCK_DURATION_MS) {
+                loginAttempts.remove(key);
+            } else if (attempt.count >= MAX_FAILED_ATTEMPTS) {
+                throw new LockedException("Demasiados intentos fallidos de inicio de sesión. Por favor, intente nuevamente en 15 minutos.");
+            }
+        }
+    }
+
+    private void registrarIntentoFallido(String key) {
+        long now = System.currentTimeMillis();
+        loginAttempts.compute(key, (k, existing) -> {
+            if (existing == null || (now - existing.firstAttemptTime > LOCK_DURATION_MS)) {
+                return new LoginAttempt(1, now);
+            }
+            existing.count++;
+            return existing;
+        });
+    }
+
+    private String getClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "unknown";
+        }
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }
 
     @GetMapping("/me")

@@ -20,9 +20,16 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     // Busca un cliente por DNI asegurando que pertenezca a la cartera del productor logueado
     Optional<Cliente> findByDniAndProductorEmail(String dni, String email);
 
-    @Query("SELECT new com.first.api.first_api.dtoresponse.ClienteLightResponse(c.id, CONCAT(c.nombre, ' ', c.apellido), c.dni) " +
-           "FROM Cliente c WHERE c.productor.email = :email AND c.activo = true " +
-           "AND (LOWER(c.nombre) LIKE LOWER(CONCAT('%', :query, '%')) OR LOWER(c.apellido) LIKE LOWER(CONCAT('%', :query, '%')) OR c.dni LIKE CONCAT('%', :query, '%'))")
+    @Query("SELECT new com.first.api.first_api.dtoresponse.ClienteLightResponse(" +
+           "c.id, " +
+           "CASE WHEN c.nombre IS NULL OR c.nombre = '' OR c.nombre = '-' THEN c.apellido ELSE CONCAT(c.nombre, ' ', c.apellido) END, " +
+           "c.dni) " +
+           "FROM Cliente c WHERE c.productor.email = :email AND c.activo = true AND (" +
+           "LOWER(COALESCE(c.nombre, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(COALESCE(c.apellido, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(CONCAT(COALESCE(c.nombre, ''), ' ', COALESCE(c.apellido, ''))) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(CONCAT(COALESCE(c.apellido, ''), ' ', COALESCE(c.nombre, ''))) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "LOWER(COALESCE(c.dni, '')) LIKE LOWER(CONCAT('%', :query, '%')))")
     java.util.List<com.first.api.first_api.dtoresponse.ClienteLightResponse> searchClientesLight(@Param("email") String email, @Param("query") String query, Pageable pageable);
 
     // Busca un cliente específico garantizando que le pertenezca al productor
@@ -35,7 +42,16 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     @EntityGraph(attributePaths = {"localidad", "productor"})
     Page<Cliente> findByActivoTrueAndProductorEmail(String email, Pageable pageable);
 
-    // Trae los clientes activos de ESE productor, filtrando por una coincidencia en el nombre
+    // Trae los clientes activos de ESE productor, filtrando por nombre, apellido/razón social, combinación completa o DNI/CUIT
+    @EntityGraph(attributePaths = {"localidad", "productor"})
+    @Query("SELECT c FROM Cliente c WHERE c.activo = true AND c.productor.email = :email AND (" +
+           "LOWER(COALESCE(c.nombre, '')) LIKE LOWER(CONCAT('%', :termino, '%')) OR " +
+           "LOWER(COALESCE(c.apellido, '')) LIKE LOWER(CONCAT('%', :termino, '%')) OR " +
+           "LOWER(CONCAT(COALESCE(c.nombre, ''), ' ', COALESCE(c.apellido, ''))) LIKE LOWER(CONCAT('%', :termino, '%')) OR " +
+           "LOWER(CONCAT(COALESCE(c.apellido, ''), ' ', COALESCE(c.nombre, ''))) LIKE LOWER(CONCAT('%', :termino, '%')) OR " +
+           "LOWER(COALESCE(c.dni, '')) LIKE LOWER(CONCAT('%', :termino, '%')))")
+    Page<Cliente> buscarClientesActivosPorTermino(@Param("termino") String termino, @Param("email") String email, Pageable pageable);
+
     @EntityGraph(attributePaths = {"localidad", "productor"})
     Page<Cliente> findByNombreContainingIgnoreCaseAndActivoTrueAndProductorEmail(String nombre, String email, Pageable pageable);
 

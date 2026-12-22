@@ -1,25 +1,38 @@
 package com.first.api.first_api.security;
 
+import com.first.api.first_api.importacion.ArgentineDataNormalizer;
 import com.first.api.first_api.models.*;
 import com.first.api.first_api.repositories.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Random;
 import java.util.stream.Collectors;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 @Component
 @ConditionalOnProperty(name = "app.seeder.enabled", havingValue = "true", matchIfMissing = false)
 @SuppressWarnings("null")
 public class DataSeeder implements CommandLineRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DataSeeder.class);
+
+    @Value("${app.admin.email:martinnzlm@gmail.com}")
+    private String adminEmail;
+
+    @Value("${app.admin.nombre:Administrador}")
+    private String adminNombre;
+
+    @Value("${app.admin.password:SegurAPI_Admin_2026!#9}")
+    private String adminPassword;
 
     @Autowired
     private UsuarioRepository usuarioRepository;
@@ -32,19 +45,50 @@ public class DataSeeder implements CommandLineRunner {
     @Autowired
     private LocalidadRepository localidadRepository;
     @Autowired
-    private PasswordEncoder passwordEncoder;
-    @Autowired
     private ClienteRepository clienteRepository;
     @Autowired
     private PolizaRepository polizaRepository;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @Override
     @Transactional
     public void run(String... args) throws Exception {
         cargarGeografia();
-        cargarUsuarios();
+        cargarUsuarioAdmin();
         cargarDatosComerciales();
-        // cargarClientesYPolizas(); // Desactivado para mantener clientes y pólizas limpios en cero para importación
+        sanearDatosExistentes();
+    }
+
+    private void sanearDatosExistentes() {
+        int vencidas = polizaRepository.desactivarPolizasVencidas(LocalDate.now());
+        int fechasMapfre = polizaRepository.normalizarFechasEmisionHistoricasMapfre();
+
+        int clientesSaneados = 0;
+        for (Cliente c : clienteRepository.findAll()) {
+            boolean mod = false;
+            if (ArgentineDataNormalizer.hasCorruptedSpanishChars(c.getNombre())) {
+                c.setNombre(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(c.getNombre()));
+                mod = true;
+            }
+            if (ArgentineDataNormalizer.hasCorruptedSpanishChars(c.getApellido())) {
+                c.setApellido(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(c.getApellido()));
+                mod = true;
+            }
+            if (ArgentineDataNormalizer.hasCorruptedSpanishChars(c.getDireccion())) {
+                c.setDireccion(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(c.getDireccion()));
+                mod = true;
+            }
+            if (mod) {
+                clienteRepository.save(c);
+                clientesSaneados++;
+            }
+        }
+
+        if (vencidas > 0 || fechasMapfre > 0 || clientesSaneados > 0) {
+            log.info("Saneamiento inicial completado: {} pólizas vencidas desactivadas, {} fechas Mapfre normalizadas, {} clientes con codificación reparada.",
+                    vencidas, fechasMapfre, clientesSaneados);
+        }
     }
 
     private void cargarGeografia() {
@@ -63,23 +107,17 @@ public class DataSeeder implements CommandLineRunner {
         }
     }
 
-    private void cargarUsuarios() {
-        if (usuarioRepository.count() == 0) {
+    private void cargarUsuarioAdmin() {
+        if (usuarioRepository.findByEmail(adminEmail).isEmpty()) {
             Usuario admin = new Usuario();
-            admin.setEmail("admin@mail.com");
-            admin.setPassword(passwordEncoder.encode("admin123"));
-            admin.setNombre("Administrador Global");
+            admin.setEmail(adminEmail);
+            admin.setNombre(adminNombre);
+            admin.setPassword(passwordEncoder.encode(adminPassword));
             admin.setRol(Rol.ADMIN);
             admin.setActivo(true);
+            admin.setPlan("PREMIUM");
 
-            Usuario productor = new Usuario();
-            productor.setEmail("productor@seguros.com");
-            productor.setPassword(passwordEncoder.encode("clave123"));
-            productor.setNombre("Productor Asignado");
-            productor.setRol(Rol.PRODUCTOR);
-            productor.setActivo(true);
-
-            usuarioRepository.saveAll(List.of(admin, productor));
+            usuarioRepository.save(admin);
         }
     }
 
@@ -120,88 +158,6 @@ public class DataSeeder implements CommandLineRunner {
                 Ramo r = new Ramo();
                 r.setNombre(nombre);
                 ramoRepository.save(r);
-            }
-        }
-    }
-
-    private void cargarClientesYPolizas() {
-        Usuario productor = usuarioRepository.findByEmail("productor@seguros.com").orElse(null);
-        if (productor == null) return;
-
-        Localidad localidad = localidadRepository.findAll().stream().findFirst().orElse(null);
-
-        String[] nombres = {"Juan", "Maria", "Carlos", "Lucia", "Jorge", "Ana", "Pedro", "Marta", "Diego", "Sofia"};
-        String[] apellidos = {"Perez", "Gomez", "Rodriguez", "Fernandez", "Lopez", "Martinez", "Gonzalez", "Romero", "Sosa", "Diaz"};
-        
-        List<Cliente> clientesActivos = new ArrayList<>();
-        
-        // Ensure at least 10 clients exist
-        for (int i = 0; i < 10; i++) {
-            final int index = i;
-            String dni = "1000000" + index;
-            Cliente c = clienteRepository.findAll().stream()
-                    .filter(cl -> dni.equals(cl.getDni()))
-                    .findFirst()
-                    .orElseGet(() -> {
-                        Cliente nuevo = new Cliente();
-                        nuevo.setNombre(nombres[index]);
-                        nuevo.setApellido(apellidos[index]);
-                        nuevo.setFechaNacimiento(LocalDate.of(1970 + index * 2, (index % 12) + 1, (index % 28) + 1));
-                        nuevo.setDireccion("Calle Falsa " + (123 + index * 10));
-                        nuevo.setLocalidad(localidad);
-                        nuevo.setTelefono("291555" + index + index + index + index);
-                        nuevo.setEmail(nombres[index].toLowerCase() + "." + apellidos[index].toLowerCase() + "@example.com");
-                        nuevo.setDni(dni);
-                        nuevo.setSexo(index % 2 == 0 ? Sexo.MASCULINO : Sexo.FEMENINO);
-                        nuevo.setTipoIva(TipoIva.CONSUMIDOR_FINAL);
-                        nuevo.setProductor(productor);
-                        nuevo.setActivo(true);
-                        return clienteRepository.save(nuevo);
-                    });
-            clientesActivos.add(c);
-        }
-
-        // Generate a realistic portfolio if policies count is low (less than 10)
-        if (polizaRepository.count() < 10) {
-            List<Compania> companias = companiaRepository.findAll();
-            List<Ramo> ramos = ramoRepository.findAll();
-            Random rand = new Random();
-
-            for (int i = 0; i < 35; i++) {
-                Cliente cliente = clientesActivos.get(rand.nextInt(clientesActivos.size()));
-                Compania compania = companias.get(rand.nextInt(companias.size()));
-                Ramo ramo = ramos.get(rand.nextInt(ramos.size()));
-                
-                // Random issue date within the last 12 months
-                int daysAgo = rand.nextInt(365);
-                LocalDate inicio = LocalDate.now().minusDays(daysAgo);
-                
-                // 1 year term usually
-                LocalDate fin = inicio.plusYears(1);
-                
-                // Random prime between 5000 and 150000
-                double premioBase = 5000 + (rand.nextDouble() * 145000);
-                double premio = premioBase * 1.21; // add VAT roughly
-                
-                TipoPago[] pagos = TipoPago.values();
-                TipoPago pago = pagos[rand.nextInt(pagos.length)];
-                
-                Poliza p = new Poliza();
-                p.setNroPza("POL-" + ramo.getNombre().substring(0, 3).toUpperCase() + "-" + (1000 + i));
-                p.setTomador(cliente);
-                p.setTipoPago(pago);
-                p.setProductor(productor);
-                p.setInicioVigencia(inicio);
-                p.setFinVigencia(fin);
-                p.setRamo(ramo);
-                p.setCompania(compania);
-                p.setTipoFacturacion(rand.nextBoolean() ? "Mensual" : "Anual");
-                p.setBienAsegurado("Riesgo Demo #" + (i + 1));
-                p.setNroEndoso(0);
-                p.setPremio(Math.round(premio * 100.0) / 100.0);
-                p.setActivo(true);
-                
-                polizaRepository.save(p);
             }
         }
     }

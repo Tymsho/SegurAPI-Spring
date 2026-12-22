@@ -20,14 +20,77 @@ public final class ArgentineDataNormalizer {
         "\\b(S\\.?A\\.?|S\\.?R\\.?L\\.?|S\\.?C\\.?|SOC\\.?\\s*COL\\.?|COOP\\.?|ASOC\\.?|CLUB|MUNICIPALIDAD|CONSORCIO|FIDEICOMISO|CIRCULO|CENTRO DE DIA|PARROQUIA|SANATORIO|FARMACIA|INSTITUTO|CABANA|ESTANCIAS)\\b"
     );
 
+    private static final Pattern CORRUPTED_ENE_CLUSTER = Pattern.compile(
+        "(?<=[\\p{L}])(?:[\\u00E2\\u00E3\\u00C2\\u00C3\\u00A6\\u2013\\u25A0\\uFFFD]*[\\u25A0\\uFFFD][\\u00E2\\u00E3\\u00C2\\u00C3\\u00A6\\u2013\\u25A0\\uFFFD]*|[#\\$\\u00A4\\u00A5]+)(?=[\\p{L}])"
+    );
+
+    private static final Pattern SUSPICIOUS_CORRUPTION_CHECK = Pattern.compile(
+        "(\\u25A0|\\uFFFD|Ã±|Ã‘|Ã\\u0091|\\u00E2\\u25A0|(?<=[\\p{L}])[#\\$\\u00A4\\u00A5](?=[\\p{L}]))"
+    );
+
     private ArgentineDataNormalizer() {
+    }
+
+    /**
+     * Repara corrupciones de codificación frecuentes en exportaciones de aseguradoras
+     * (CP850, Windows-1252, AS400 y doble mojibake UTF-8) donde la letra Ñ/ñ o vocales
+     * acentuadas llegan como #, $, ■ (\u25A0), \uFFFD o secuencias mojibake (ej. Compa#ia, Mu■oz, Iâ■■ã¦aki).
+     */
+    public static String sanitizeCorruptedSpanishChars(String input) {
+        if (input == null || input.isBlank()) {
+            return input;
+        }
+
+        String s = input
+            .replace("\u00E2\u25A0\u25A0\u00E3\u00A6", "ñ")
+            .replace("Ã¢â–\u00A0â–\u00A0Ã£Â¦", "ñ")
+            .replace("Ã±", "ñ")
+            .replace("Ã‘", "Ñ")
+            .replace("Ã\u0091", "Ñ")
+            .replace("Ã¡", "á")
+            .replace("Ã©", "é")
+            .replace("Ã­", "í")
+            .replace("Ã³", "ó")
+            .replace("Ãº", "ú")
+            .replace("Ã\u0081", "Á")
+            .replace("Ã\u0089", "É")
+            .replace("Ã\u008D", "Í")
+            .replace("Ã\u0093", "Ó")
+            .replace("Ã\u009A", "Ú")
+            .replace("Ã¼", "ü")
+            .replace("Ãœ", "Ü");
+
+        java.util.regex.Matcher matcher = CORRUPTED_ENE_CLUSTER.matcher(s);
+        if (!matcher.find()) {
+            return s;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        int lastEnd = 0;
+        do {
+            sb.append(s, lastEnd, matcher.start());
+            char nextChar = s.charAt(matcher.end());
+            sb.append(Character.isUpperCase(nextChar) ? 'Ñ' : 'ñ');
+            lastEnd = matcher.end();
+        } while (matcher.find());
+        sb.append(s, lastEnd, s.length());
+
+        return sb.toString();
+    }
+
+    public static boolean hasCorruptedSpanishChars(String input) {
+        if (input == null || input.isBlank()) {
+            return false;
+        }
+        return SUSPICIOUS_CORRUPTION_CHECK.matcher(input).find();
     }
 
     public static String stripAccentsAndClean(String input) {
         if (input == null) {
             return "";
         }
-        String normalized = Normalizer.normalize(input.toUpperCase(), Normalizer.Form.NFD);
+        String sanitized = sanitizeCorruptedSpanishChars(input);
+        String normalized = Normalizer.normalize(sanitized.toUpperCase(), Normalizer.Form.NFD);
         return normalized.replaceAll("\\p{M}", "")
                          .replaceAll("\\s+", " ")
                          .trim();
@@ -190,7 +253,8 @@ public final class ArgentineDataNormalizer {
         if (input == null || input.isBlank()) {
             return "";
         }
-        String[] words = input.toLowerCase().split("\\s+");
+        String sanitized = sanitizeCorruptedSpanishChars(input);
+        String[] words = sanitized.toLowerCase().split("\\s+");
         StringBuilder sb = new StringBuilder();
         for (String word : words) {
             if (word.isEmpty()) {

@@ -6,8 +6,10 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,6 +18,7 @@ public interface PolizaRepository extends JpaRepository<Poliza, Long> {
     
     @EntityGraph(attributePaths = {"tomador", "compania", "ramo", "productor"})
     @Query("SELECT p FROM Poliza p WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
            "AND (:nroPza IS NULL OR LOWER(p.nroPza) LIKE LOWER(CONCAT('%', CAST(:nroPza AS string), '%'))) " +
            "AND (:clienteId IS NULL OR p.tomador.id = :clienteId) " +
            "AND (:companiaId IS NULL OR p.compania.id = :companiaId) " +
@@ -49,12 +52,24 @@ public interface PolizaRepository extends JpaRepository<Poliza, Long> {
     List<Poliza> findAllByProductorEmail(String email);
 
     @EntityGraph(attributePaths = {"tomador", "compania", "ramo"})
-    List<Poliza> findByProductorEmailAndActivoTrue(String email);
+    @Query("SELECT p FROM Poliza p WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE)")
+    List<Poliza> findByProductorEmailAndActivoTrue(@Param("email") String email);
 
-    @Query("SELECT COUNT(p) FROM Poliza p WHERE p.productor.email = :email AND p.activo = true")
+    @Query("SELECT COUNT(p) FROM Poliza p WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE)")
     Long countActivePolizasByProductorEmail(@Param("email") String email);
 
-    @Query("SELECT COALESCE(SUM(p.premio), 0.0) FROM Poliza p WHERE p.productor.email = :email AND p.activo = true")
+    @Query("SELECT COUNT(p) FROM Poliza p WHERE p.productor.email = :email AND p.activo = true " +
+           "AND p.finVigencia IS NOT NULL AND p.finVigencia >= :hoy AND p.finVigencia <= :limite")
+    Long countProximosVencimientosByProductorEmail(
+        @Param("email") String email,
+        @Param("hoy") LocalDate hoy,
+        @Param("limite") LocalDate limite
+    );
+
+    @Query("SELECT COALESCE(SUM(p.premio), 0.0) FROM Poliza p WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE)")
     Double sumPremioByProductorEmail(@Param("email") String email);
 
     @Query("SELECT new com.first.api.first_api.dtoresponse.MesStat(" +
@@ -64,29 +79,56 @@ public interface PolizaRepository extends JpaRepository<Poliza, Long> {
            "COALESCE(SUM(p.premio), 0.0)) " +
            "FROM Poliza p " +
            "WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
            "GROUP BY YEAR(COALESCE(p.fechaEmision, p.inicioVigencia)), MONTH(COALESCE(p.fechaEmision, p.inicioVigencia)) " +
            "ORDER BY YEAR(COALESCE(p.fechaEmision, p.inicioVigencia)) ASC, MONTH(COALESCE(p.fechaEmision, p.inicioVigencia)) ASC")
     List<com.first.api.first_api.dtoresponse.MesStat> getPolizasPorMes(@Param("email") String email);
 
+    @Query("SELECT new com.first.api.first_api.dtoresponse.MesStat(" +
+           "YEAR(p.inicioVigencia), " +
+           "MONTH(p.inicioVigencia), " +
+           "COUNT(p), " +
+           "COALESCE(SUM(p.premio), 0.0)) " +
+           "FROM Poliza p " +
+           "WHERE p.productor.email = :email AND p.activo = true AND p.inicioVigencia IS NOT NULL " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
+           "GROUP BY YEAR(p.inicioVigencia), MONTH(p.inicioVigencia) " +
+           "ORDER BY YEAR(p.inicioVigencia) ASC, MONTH(p.inicioVigencia) ASC")
+    List<com.first.api.first_api.dtoresponse.MesStat> getPolizasPorInicioVigencia(@Param("email") String email);
+
     @Query("SELECT new com.first.api.first_api.dtoresponse.CompaniaStat(p.compania.nombre, COUNT(p)) " +
            "FROM Poliza p " +
            "WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
            "GROUP BY p.compania.nombre")
     List<com.first.api.first_api.dtoresponse.CompaniaStat> getPolizasPorCompania(@Param("email") String email);
 
     @Query("SELECT new com.first.api.first_api.dtoresponse.RamoStat(p.ramo.nombre, COUNT(p)) " +
            "FROM Poliza p " +
            "WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
            "GROUP BY p.ramo.nombre")
     List<com.first.api.first_api.dtoresponse.RamoStat> getPolizasPorRamo(@Param("email") String email);
 
     @Query("SELECT new com.first.api.first_api.dtoresponse.PagoStat(p.tipoPago, COUNT(p)) " +
            "FROM Poliza p " +
            "WHERE p.productor.email = :email AND p.activo = true " +
+           "AND (p.finVigencia IS NULL OR p.finVigencia >= CURRENT_DATE) " +
            "GROUP BY p.tipoPago")
     List<com.first.api.first_api.dtoresponse.PagoStat> getPolizasPorTipoPago(@Param("email") String email);
 
     @EntityGraph(attributePaths = {"tomador", "compania", "productor"})
     @Query("SELECT p FROM Poliza p WHERE p.activo = true AND p.finVigencia = :targetDate")
-    List<Poliza> findPolizasVenciendoEn(@Param("targetDate") java.time.LocalDate targetDate);
+    List<Poliza> findPolizasVenciendoEn(@Param("targetDate") LocalDate targetDate);
+
+    @Modifying
+    @Query("UPDATE Poliza p SET p.activo = false WHERE p.activo = true AND p.finVigencia IS NOT NULL AND p.finVigencia < :hoy")
+    int desactivarPolizasVencidas(@Param("hoy") LocalDate hoy);
+
+    @Modifying
+    @Query("UPDATE Poliza p SET p.fechaEmision = p.inicioVigencia " +
+           "WHERE p.inicioVigencia IS NOT NULL AND p.fechaEmision IS NOT NULL " +
+           "AND p.fechaEmision < p.inicioVigencia " +
+           "AND LOWER(p.compania.nombre) LIKE '%mapfre%'")
+    int normalizarFechasEmisionHistoricasMapfre();
 }

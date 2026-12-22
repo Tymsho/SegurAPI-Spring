@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.util.Optional;
+import com.first.api.first_api.importacion.ArgentineDataNormalizer;
 import com.first.api.first_api.mappers.ClienteMapper;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,13 +51,13 @@ public class ClienteService {
     // Obtener solo clientes activos
     public Page<ClienteResponse> obtenerTodosActivos(String nombre, Pageable pageable) {
         String emailLogueado = getEmailLogueado();
+        String termino = (nombre != null) ? ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(nombre.trim()) : null;
 
         Page<Cliente> clientes;
 
-        // Filtrar asegurando que solo traiga SU cartera si hay email
-        if (nombre != null && !nombre.isEmpty()) {
-            clientes = clienteRepository.findByNombreContainingIgnoreCaseAndActivoTrueAndProductorEmail(nombre,
-                    emailLogueado, pageable);
+        // Filtrar asegurando que solo traiga SU cartera y busque en nombre, apellido/razón social, nombre completo y DNI/CUIT
+        if (termino != null && !termino.isEmpty()) {
+            clientes = clienteRepository.buscarClientesActivosPorTermino(termino, emailLogueado, pageable);
         } else {
             clientes = clienteRepository.findByActivoTrueAndProductorEmail(emailLogueado, pageable);
         }
@@ -66,7 +67,8 @@ public class ClienteService {
 
     public java.util.List<com.first.api.first_api.dtoresponse.ClienteLightResponse> buscarClientesLight(String query) {
         String emailLogueado = getEmailLogueado();
-        return clienteRepository.searchClientesLight(emailLogueado, query, org.springframework.data.domain.PageRequest.of(0, 10));
+        String cleanQuery = query != null ? ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(query.trim()) : "";
+        return clienteRepository.searchClientesLight(emailLogueado, cleanQuery, org.springframework.data.domain.PageRequest.of(0, 10));
     }
 
     // Buscar por ID
@@ -95,8 +97,11 @@ public class ClienteService {
         Localidad localidad = localidadRepository.findById(dto.getLocalidadId())
                 .orElseThrow(() -> new ResourceNotFoundException("Localidad no encontrada"));
 
-        // Mapear y guardar
+        // Mapear, sanear caracteres corruptos y guardar
         Cliente cliente = clienteMapper.toEntity(dto);
+        cliente.setNombre(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(cliente.getNombre()));
+        cliente.setApellido(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(cliente.getApellido()));
+        cliente.setDireccion(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(cliente.getDireccion()));
         cliente.setLocalidad(localidad);
 
         // Asignar el dueño (Aislamiento de datos)
@@ -136,15 +141,15 @@ public class ClienteService {
             }
         }
 
-        clienteExistente.setNombre(detallesDTO.getNombre());
-        clienteExistente.setApellido(detallesDTO.getApellido());
+        clienteExistente.setNombre(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(detallesDTO.getNombre()));
+        clienteExistente.setApellido(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(detallesDTO.getApellido()));
         clienteExistente.setDni(detallesDTO.getDni());
         clienteExistente.setTelefono(detallesDTO.getTelefono());
         clienteExistente.setEmail(detallesDTO.getEmail());
         
         // Agregar campos faltantes
         clienteExistente.setFechaNacimiento(detallesDTO.getFechaNacimiento());
-        clienteExistente.setDireccion(detallesDTO.getDireccion());
+        clienteExistente.setDireccion(ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(detallesDTO.getDireccion()));
         clienteExistente.setSexo(detallesDTO.getSexo());
         clienteExistente.setTipoIva(detallesDTO.getTipoIva());
 

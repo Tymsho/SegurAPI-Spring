@@ -1,6 +1,7 @@
 package com.first.api.first_api.services;
 
 import com.first.api.first_api.dtorequest.UsuarioRequest;
+import com.first.api.first_api.dtoresponse.UsuarioResponse;
 import com.first.api.first_api.exceptions.BusinessRuleException;
 import com.first.api.first_api.exceptions.DuplicateResourceException;
 import com.first.api.first_api.exceptions.ResourceNotFoundException;
@@ -8,11 +9,15 @@ import com.first.api.first_api.models.Rol;
 import com.first.api.first_api.models.Usuario;
 import com.first.api.first_api.repositories.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Random;
 
 @Service
@@ -79,5 +84,75 @@ public class UsuarioService {
         usuario.setCodigoVerificacion(null);
         usuario.setCodigoVencimiento(null);
         usuarioRepository.save(usuario);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UsuarioResponse> listarUsuarios() {
+        return usuarioRepository.findAll().stream()
+                .sorted(Comparator.comparing(Usuario::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::mapToUsuarioResponse)
+                .toList();
+    }
+
+    @Transactional
+    public UsuarioResponse crearProductorPorAdmin(UsuarioRequest dto) {
+        if (usuarioRepository.findByEmail(dto.getEmail()).isPresent()) {
+            throw new DuplicateResourceException("El email ya se encuentra registrado");
+        }
+
+        Usuario nuevo = new Usuario();
+        nuevo.setNombre(dto.getNombre());
+        nuevo.setEmail(dto.getEmail());
+        nuevo.setPassword(passwordEncoder.encode(dto.getPassword()));
+        nuevo.setRol(Rol.PRODUCTOR);
+        nuevo.setPlan("BASICO");
+        nuevo.setActivo(true);
+
+        Usuario guardado = usuarioRepository.save(nuevo);
+        return mapToUsuarioResponse(guardado);
+    }
+
+    @Transactional
+    public UsuarioResponse cambiarEstadoActivo(Long id, boolean nuevoEstado) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("El usuario con id " + id + " no existe."));
+
+        Authentication auth = SecurityContextHolder.getContext() != null
+                ? SecurityContextHolder.getContext().getAuthentication()
+                : null;
+        String emailAdminLogueado = (auth != null) ? auth.getName() : null;
+
+        if (emailAdminLogueado != null && usuario.getEmail() != null
+                && usuario.getEmail().equalsIgnoreCase(emailAdminLogueado) && !nuevoEstado) {
+            throw new BusinessRuleException("No puedes desactivar tu propia cuenta de administrador.");
+        }
+
+        usuario.setActivo(nuevoEstado);
+        Usuario guardado = usuarioRepository.save(usuario);
+        return mapToUsuarioResponse(guardado);
+    }
+
+    @Transactional
+    public void resetearPasswordPorAdmin(Long id, String nuevaPassword) {
+        if (nuevaPassword == null || nuevaPassword.trim().length() < 6) {
+            throw new BusinessRuleException("La nueva contraseña debe tener al menos 6 caracteres.");
+        }
+
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("El usuario con id " + id + " no existe."));
+
+        usuario.setPassword(passwordEncoder.encode(nuevaPassword.trim()));
+        usuarioRepository.save(usuario);
+    }
+
+    private UsuarioResponse mapToUsuarioResponse(Usuario u) {
+        UsuarioResponse resp = new UsuarioResponse();
+        resp.setId(u.getId());
+        resp.setNombre(u.getNombre());
+        resp.setEmail(u.getEmail());
+        resp.setRol(u.getRol());
+        resp.setActivo(u.isActivo());
+        resp.setPlan(u.getPlan());
+        return resp;
     }
 }

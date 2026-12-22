@@ -655,12 +655,12 @@ public class ExcelCsvParserService {
             } catch (Exception ignored) {}
         }
 
-        String tomador = getVal(row, cm.get("tomadorNombre"));
-        String asegurado = getVal(row, cm.get("aseguradoNombre"));
+        String tomador = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("tomadorNombre")));
+        String asegurado = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("aseguradoNombre")));
         String doc = getVal(row, cm.get("documento"));
-        String domicilio = getVal(row, cm.get("domicilio"));
-        String localidad = getVal(row, cm.get("localidad"));
-        String provincia = getVal(row, cm.get("provincia"));
+        String domicilio = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("domicilio")));
+        String localidad = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("localidad")));
+        String provincia = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("provincia")));
         String telefono = getVal(row, cm.get("telefono"));
         String fechaNac = getVal(row, cm.get("fechaNacimiento"));
 
@@ -668,7 +668,7 @@ public class ExcelCsvParserService {
         LocalDate fin = parseFlexibleDate(getVal(row, cm.get("finVigencia")));
         LocalDate fechaEmision = parseFlexibleDate(getVal(row, cm.get("fechaEmision")));
 
-        // Mapfre: "ANUALIDAD" y "FECHA VIG." (finVigencia)
+        // Mapfre: "ANUALIDAD" es antigüedad de cliente, pero el premio corresponde a la vigencia actual (finVigencia - 1 año)
         Integer anualidad = null;
         String rawAnualidad = getVal(row, cm.get("anualidad"));
         if (rawAnualidad == null || rawAnualidad.isBlank()) {
@@ -681,8 +681,12 @@ public class ExcelCsvParserService {
         }
 
         if (anualidad != null && fin != null) {
-            inicio = fin.minusYears(1);
-            fechaEmision = fin.minusYears(Math.max(1, anualidad));
+            if (inicio == null) {
+                inicio = fin.minusYears(1);
+            }
+            if (fechaEmision == null) {
+                fechaEmision = inicio;
+            }
         } else {
             // Inferencia bidireccional de vigencia
             if (fin != null && inicio == null) {
@@ -698,7 +702,7 @@ public class ExcelCsvParserService {
 
         String ramoPrin = getVal(row, cm.get("ramoPrincipal"));
         String ramoSec = getVal(row, cm.get("ramoSecundarioPlan"));
-        String bienAseg = getVal(row, cm.get("bienAsegurado"));
+        String bienAseg = ArgentineDataNormalizer.sanitizeCorruptedSpanishChars(getVal(row, cm.get("bienAsegurado")));
         String tipoFact = getVal(row, cm.get("tipoFacturacion"));
         TipoPago tipoPago = parseTipoPago(getVal(row, cm.get("tipoPago")));
 
@@ -711,6 +715,7 @@ public class ExcelCsvParserService {
         }
 
         Double sumaAsegurada = parseDoubleValue(getVal(row, cm.get("sumaAsegurada")));
+        boolean vigente = (fin == null || !fin.isBefore(LocalDate.now()));
 
         return ParsedPolizaItem.builder()
             .nroPza(nroPza)
@@ -733,7 +738,7 @@ public class ExcelCsvParserService {
             .tipoPago(tipoPago)
             .premio(premio)
             .sumaAsegurada(sumaAsegurada)
-            .activo(true)
+            .activo(vigente)
             .build();
     }
 
@@ -781,16 +786,19 @@ public class ExcelCsvParserService {
 
         List<ParsedPolizaItem> result = new ArrayList<>();
 
+        LocalDate hoy = LocalDate.now();
+
         for (List<ParsedPolizaItem> group : grouped.values()) {
             if (group.size() == 1) {
                 ParsedPolizaItem single = group.get(0);
                 Double p = single.getPremio();
                 Double s = single.getSumaAsegurada();
+                boolean vencida = single.getFinVigencia() != null && single.getFinVigencia().isBefore(hoy);
                 if ((p != null && p < 0) || (s != null && s < 0)) {
                     single.setActivo(false);
                     single.setPremio(Math.abs(p != null ? p : 0.0));
                 } else {
-                    single.setActivo(true);
+                    single.setActivo(!vencida);
                 }
                 result.add(single);
             } else {
@@ -843,15 +851,16 @@ public class ExcelCsvParserService {
                     .sumaAsegurada(latest.getSumaAsegurada())
                     .build();
 
-                // Anulación por contra-endoso (ej. +$63.762 y -$63.762) o última suma negativa
+                // Anulación por contra-endoso (ej. +$63.762 y -$63.762) o última suma negativa, o vencimiento expirado
                 boolean esAnulada = (nonZeroMovements > 1 && Math.abs(sumaPremios) < 1.0)
                         || (latest.getSumaAsegurada() != null && latest.getSumaAsegurada() < 0);
+                boolean vencida = collapsed.getFinVigencia() != null && collapsed.getFinVigencia().isBefore(hoy);
 
                 if (esAnulada) {
                     collapsed.setActivo(false);
                     collapsed.setPremio(maxPremioPositivo > 0 ? maxPremioPositivo : Math.abs(sumaPremios));
                 } else {
-                    collapsed.setActivo(true);
+                    collapsed.setActivo(!vencida);
                     if (latest.getPremio() != null && latest.getPremio() > 0) {
                         collapsed.setPremio(latest.getPremio());
                     } else if (lastValidPremioPositivo != null) {

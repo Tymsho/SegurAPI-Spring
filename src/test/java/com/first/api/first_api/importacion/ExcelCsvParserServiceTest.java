@@ -111,8 +111,11 @@ class ExcelCsvParserServiceTest {
     }
 
     @Test
-    void shouldCalculateHistoricalDatesForMapfreAndFederacion() {
-        // Mapfre con ANUALIDAD = 17 y FECHA VIG. = 2026-10-15
+    void shouldCalculateDatesForMapfreCurrentPeriodAndFederacionSubscription() {
+        // Mapfre con ANUALIDAD = 17: fechaEmision se alinea con inicioVigencia del período actual (evitando fechas de 1992)
+        LocalDate futureFin = LocalDate.now().plusMonths(6);
+        LocalDate expectedInicio = futureFin.minusYears(1);
+
         ImportMappingConfigDTO mapfreConfig = ImportMappingConfigDTO.builder()
             .columnMapping(Map.of(
                 "nroPoliza", "POLIZA",
@@ -123,16 +126,17 @@ class ExcelCsvParserServiceTest {
 
         Map<String, String> mapfreRow = Map.of(
             "POLIZA", "MAP-HIST-1",
-            "FECHA VIG.", "2026-10-15",
+            "FECHA VIG.", futureFin.toString(),
             "ANUALIDAD", "17"
         );
         var mapfreItem = parser.mapRowToPolizaItem(mapfreRow, mapfreConfig);
         assertNotNull(mapfreItem);
-        assertEquals(LocalDate.of(2025, 10, 15), mapfreItem.getInicioVigencia());
-        assertEquals(LocalDate.of(2026, 10, 15), mapfreItem.getFinVigencia());
-        assertEquals(LocalDate.of(2009, 10, 15), mapfreItem.getFechaEmision());
+        assertEquals(expectedInicio, mapfreItem.getInicioVigencia());
+        assertEquals(futureFin, mapfreItem.getFinVigencia());
+        assertEquals(expectedInicio, mapfreItem.getFechaEmision());
+        assertTrue(mapfreItem.isActivo());
 
-        // Federación con Suscripción
+        // Federación con Suscripción explícita pero vigencia vencida -> activo debe ser false
         ImportMappingConfigDTO fedConfig = ImportMappingConfigDTO.builder()
             .columnMapping(Map.of(
                 "nroPoliza", "PÓLIZA",
@@ -144,15 +148,16 @@ class ExcelCsvParserServiceTest {
 
         Map<String, String> fedRow = Map.of(
             "PÓLIZA", "FED-HIST-1",
-            "Vig. desde", "2025-03-10",
-            "Vig. hasta", "2026-03-10",
+            "Vig. desde", "2024-03-10",
+            "Vig. hasta", "2025-03-10",
             "Suscripción", "2010-03-10"
         );
         var fedItem = parser.mapRowToPolizaItem(fedRow, fedConfig);
         assertNotNull(fedItem);
-        assertEquals(LocalDate.of(2025, 3, 10), fedItem.getInicioVigencia());
-        assertEquals(LocalDate.of(2026, 3, 10), fedItem.getFinVigencia());
+        assertEquals(LocalDate.of(2024, 3, 10), fedItem.getInicioVigencia());
+        assertEquals(LocalDate.of(2025, 3, 10), fedItem.getFinVigencia());
         assertEquals(LocalDate.of(2010, 3, 10), fedItem.getFechaEmision());
+        assertFalse(fedItem.isActivo());
     }
 
     @Test

@@ -104,6 +104,20 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.UNAUTHORIZED);
     }
 
+    // Maneja bloqueo temporal por exceso de intentos de login (Rate Limit) -> 429
+    @ExceptionHandler(org.springframework.security.authentication.LockedException.class)
+    public ResponseEntity<ApiErrorResponse> handleLocked(org.springframework.security.authentication.LockedException ex, HttpServletRequest request) {
+        log.warn("Bloqueo por límite de intentos en {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiErrorResponse error = ApiErrorResponse.builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.TOO_MANY_REQUESTS.value())
+                .error(ex.getMessage())
+                .message(ex.getMessage())
+                .path(request.getRequestURI())
+                .build();
+        return new ResponseEntity<>(error, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     // Maneja los errores de validación (@NotBlank, @Email, etc.) -> 400
     // Combina el mapa de errores por campo con message, error y estructura estándar
     @ExceptionHandler(MethodArgumentNotValidException.class)
